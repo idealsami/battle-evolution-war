@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>战争进化史 - Battle Evolution War</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;color:#fff;font-family:'Microsoft YaHei',sans-serif;overflow:hidden;user-select:none}
+#gameContainer{display:flex;flex-direction:column;height:100vh;width:100vw}
+#topBar{display:flex;justify-content:space-between;align-items:center;padding:6px 16px;background:linear-gradient(180deg,#1a1a3a,#0d0d2a);border-bottom:2px solid #333;min-height:44px}
+.info-group{display:flex;align-items:center;gap:16px}
+.gold-display{font-size:18px;font-weight:bold;color:#ffd700}
+.era-display{font-size:15px;font-weight:bold;color:#aaf}
+.base-hp{font-size:14px}
+.base-hp.player{color:#ff6666}
+.base-hp.enemy{color:#6688ff}
+#canvasWrap{flex:1;position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#panel{display:flex;flex-wrap:wrap;gap:4px;padding:6px 10px;background:linear-gradient(0deg,#1a1a3a,#0d0d2a);border-top:2px solid #333;align-items:center;min-height:52px}
+.btn{padding:6px 12px;border:1px solid #555;background:linear-gradient(180deg,#2a2a4a,#1a1a3a);color:#ddd;border-radius:4px;cursor:pointer;font-size:13px;font-family:inherit;transition:all .15s;white-space:nowrap}
+.btn:hover{background:linear-gradient(180deg,#3a3a6a,#2a2a5a);border-color:#88f;color:#fff}
+.btn:active{transform:scale(0.96)}
+.btn.upgrade{background:linear-gradient(180deg,#2a4a2a,#1a3a1a);border-color:#4a4;color:#8f8}
+.btn.upgrade:hover{background:linear-gradient(180deg,#3a6a3a,#2a5a2a);border-color:#6f6}
+.btn.disabled{opacity:0.4;cursor:default;pointer-events:none}
+.btn .cost{color:#ffd700}
+#gameOver{display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:100;flex-direction:column;align-items:center;justify-content:center}
+#gameOver.show{display:flex}
+#gameOver h1{font-size:48px;margin-bottom:20px}
+#gameOver .btn{font-size:20px;padding:12px 30px}
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <div id="topBar">
+    <div class="info-group">
+      <span class="base-hp player" id="pBaseHP">玩家基地: 1500</span>
+      <span class="gold-display" id="pGold">💰 50</span>
+      <span class="era-display" id="pEra">时代: 原始时代</span>
+    </div>
+    <div style="font-size:20px;font-weight:bold;color:#f88;">⚔️ 战争进化史 ⚔️</div>
+    <div class="info-group">
+      <span class="era-display" id="eEra">时代: 原始时代</span>
+      <span class="gold-display" id="eGold">💰 50</span>
+      <span class="base-hp enemy" id="eBaseHP">敌方基地: 1500</span>
+    </div>
+  </div>
+  <div id="canvasWrap">
+    <canvas id="canvas"></canvas>
+    <div id="gameOver">
+      <h1 id="goText"></h1>
+      <button class="btn" onclick="location.reload()">🔄 重新开始</button>
+    </div>
+  </div>
+  <div id="panel"></div>
+</div>
+<script>
+'use strict';
+
+// ===================== AUDIO =====================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let muted = false;
+
+function initAudio() {
+  if (!audioCtx) { try { audioCtx = new AudioCtx(); } catch(e){} }
+}
+
+function playSound(type) {
+  if (muted || !audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    switch(type) {
+      case 'hit':
+        o.type='square'; o.frequency.setValueAtTime(200,t);
+        o.frequency.exponentialRampToValueAtTime(80,t+0.1);
+        g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.12);
+        o.start(t); o.stop(t+0.12); break;
+      case 'shoot':
+        o.type='sawtooth'; o.frequency.setValueAtTime(600,t);
+        o.frequency.exponentialRampToValueAtTime(100,t+0.12);
+        g.gain.setValueAtTime(0.08,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.12);
+        o.start(t); o.stop(t+0.12); break;
+      case 'death':
+        o.type='sawtooth'; o.frequency.setValueAtTime(300,t);
+        o.frequency.exponentialRampToValueAtTime(30,t+0.25);
+        g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.25);
+        o.start(t); o.stop(t+0.25); break;
+      case 'buy':
+        o.type='sine'; o.frequency.setValueAtTime(500,t);
+        o.frequency.setValueAtTime(700,t+0.05);
+        g.gain.setValueAtTime(0.1,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.12);
+        o.start(t); o.stop(t+0.12); break;
+      case 'upgrade':
+        o.type='sine';
+        o.frequency.setValueAtTime(400,t); o.frequency.setValueAtTime(500,t+0.1);
+        o.frequency.setValueAtTime(650,t+0.2); o.frequency.setValueAtTime(800,t+0.3);
+        g.gain.setValueAtTime(0.15,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.5);
+        o.start(t); o.stop(t+0.5); break;
+      case 'boom':
+        o.type='sawtooth'; o.frequency.setValueAtTime(100,t);
+        o.frequency.exponentialRampToValueAtTime(20,t+0.2);
+        g.gain.setValueAtTime(0.18,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.2);
+        o.start(t); o.stop(t+0.2); break;
+    }
+  } catch(e){}
+}
+
+// ===================== GAME DATA =====================
+const ERA_NAMES = ['原始时代','青铜时代','铁器时代','中世纪','文艺复兴','工业时代','现代','未来科技'];
+const ERA_BG = ['#2d1f0e','#1f2d1f','#1f1f2d','#2d1f2d','#1f2d2d','#2d2d2d','#0f1f2d','#1f0f2d'];
+const ERA_SKY = ['#3a1a1a','#1a3a1a','#1a1a3a','#3a1a3a','#1a3a3a','#3a3a3a','#0a1a3a','#1a0a3a'];
+
+// Each unit: name, cost, hp, atk, range(px), speed(px/frame@60), atkCooldown(sec), melee, w, h, drawColor, projColor, aoeRadius, flying
+const UNIT_DEFS = [
+  // Era 0: Stone Age
+  { name:'棍棒人', cost:10, hp:40, atk:6, range:28, speed:1.3, atkCD:0.7, melee:true, w:12, h:16, color:'#d88' },
+  { name:'投石手', cost:15, hp:25, atk:9, range:110, speed:1.0, atkCD:1.1, melee:false, w:12, h:14, color:'#ca8', projC:'#aa8' },
+  // Era 1: Bronze Age
+  { name:'剑士', cost:25, hp:60, atk:12, range:28, speed:1.2, atkCD:0.6, melee:true, w:14, h:18, color:'#cc6' },
+  { name:'弓箭手', cost:30, hp:35, atk:14, range:140, speed:1.0, atkCD:0.9, melee:false, w:12, h:16, color:'#ca6', projC:'#fa0' },
+  // Era 2: Iron Age
+  { name:'骑士', cost:50, hp:120, atk:22, range:32, speed:1.7, atkCD:0.5, melee:true, w:16, h:22, color:'#aaa' },
+  { name:'投石车', cost:80, hp:70, atk:38, range:190, speed:0.55, atkCD:2.0, melee:false, w:22, h:18, color:'#888', projC:'#996', aoe:30 },
+  // Era 3: Medieval
+  { name:'圣骑士', cost:100, hp:200, atk:32, range:32, speed:1.4, atkCD:0.5, melee:true, w:16, h:24, color:'#ffe' },
+  { name:'火炮', cost:150, hp:90, atk:55, range:210, speed:0.45, atkCD:2.5, melee:false, w:24, h:20, color:'#666', projC:'#f80', aoe:35 },
+  // Era 4: Renaissance
+  { name:'火枪手', cost:200, hp:140, atk:50, range:170, speed:1.0, atkCD:1.4, melee:false, w:14, h:20, color:'#48f', projC:'#ff0' },
+  { name:'迫击炮', cost:300, hp:110, atk:85, range:240, speed:0.35, atkCD:3.0, melee:false, w:26, h:20, color:'#448', projC:'#f0f', aoe:45 },
+  // Era 5: Industrial
+  { name:'坦克', cost:500, hp:400, atk:65, range:190, speed:0.75, atkCD:0.9, melee:false, w:30, h:22, color:'#686', projC:'#ff0', aoe:20 },
+  { name:'重炮', cost:800, hp:170, atk:130, range:280, speed:0.3, atkCD:3.5, melee:false, w:32, h:24, color:'#484', projC:'#f44', aoe:50 },
+  // Era 6: Modern
+  { name:'导弹车', cost:1500, hp:450, atk:110, range:260, speed:0.65, atkCD:2.0, melee:false, w:30, h:24, color:'#46a', projC:'#0ff', aoe:40 },
+  { name:'直升机', cost:2000, hp:550, atk:85, range:240, speed:1.4, atkCD:0.7, melee:false, w:28, h:20, color:'#44a', projC:'#f40', flying:true },
+  // Era 7: Future
+  { name:'机甲战士', cost:5000, hp:1400, atk:160, range:55, speed:1.2, atkCD:0.45, melee:true, w:22, h:30, color:'#f0f' },
+  { name:'死亡射线', cost:8000, hp:900, atk:320, range:330, speed:0.35, atkCD:4.0, melee:false, w:34, h:28, color:'#a0f', projC:'#f0f', aoe:55 },
+];
+
+const ERA_UPGRADE_COST = [0, 100, 250, 500, 1000, 2500, 6000, 15000];
+const GOLD_PER_SEC_BASE = 2;
+const GOLD_PER_SEC_ERA = [2, 3, 5, 7, 11, 16, 24, 35];
+const BASE_MAX_HP = 1500;
+
+// ===================== GAME STATE =====================
+let canvas, ctx, W, H;
+let gameOverFlag = false;
+
+const game = {
+  player: { gold:50, era:0, baseHP:BASE_MAX_HP, goldAcc:0 },
+  enemy:  { gold:50, era:0, baseHP:BASE_MAX_HP, goldAcc:0 },
+  units: [],
+  projectiles: [],
+  particles: [],
+  aiBuyTimer: 1.5,
+  aiUpgradeTimer: 25,
+  frameCount: 0,
+};
+
+let uid = 0;
+
+// ===================== HELPERS =====================
+function dst(a, b) { return Math.hypot(a.x-b.x, a.y-b.y); }
+
+function basePos(side) {
+  return side === 'player' ? {x:55, y:H*0.5} : {x:W-55, y:H*0.5};
+}
+
+// ===================== PARTICLES =====================
+function spawnParticles(x, y, color, count, speed, life) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = speed * (0.3 + Math.random()*0.7);
+    game.particles.push({
+      x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+      life: life*(0.5+Math.random()*0.5), maxLife:life,
+      color, size:2+Math.random()*3
+    });
+  }
+}
+
+function spawnExplosion(x, y, color, count) {
+  spawnParticles(x, y, color, count, 4, 35);
+  spawnParticles(x, y, '#fff', Math.floor(count*0.4), 2, 25);
+}
+
+// ===================== SPAWN =====================
+function spawnUnit(defIdx, side) {
+  const def = UNIT_DEFS[defIdx];
+  const base = basePos(side);
+  const x = base.x + (side==='player' ? 40+Math.random()*15 : -40-Math.random()*15);
+  const y = 80 + Math.random() * (H - 160);
+  game.units.push({
+    id: uid++, defIdx, side, x, y,
+    hp: def.hp, maxHP: def.hp,
+    atkTimer: 0, dead:false, opacity:1, walkPhase: Math.random()*Math.PI*2
+  });
+  playSound('buy');
+}
+
+// ===================== PROJECTILE =====================
+function fireProjectile(src, target, def, side) {
+  game.projectiles.push({
+    x:src.x, y:src.y, tgtId:target.id, tx:target.x, ty:target.y,
+    spd: 4 + def.range*0.012, dmg:def.atk, aoe:def.aoe||0,
+    color: def.projC||'#fff', side, life:150
+  });
+  playSound('shoot');
+}
+
+// ===================== COMBAT =====================
+function findNearestEnemy(unit) {
+  const def = UNIT_DEFS[unit.defIdx];
+  let best = null, bestD = def.range + 50;
+  for (const o of game.units) {
+    if (o.side === unit.side || o.dead) continue;
+    // Flying units can only be attacked by ranged units (or same height)
+    const d = dst(unit, o);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  return best;
+}
+
+function distToBase(unit, targetSide) {
+  const bp = basePos(targetSide);
+  return dst(unit, bp);
+}
+
+function updateUnits(dt) {
+  for (const u of game.units) {
+    if (u.dead) { u.opacity -= 0.04; continue; }
+    const def = UNIT_DEFS[u.defIdx];
+    u.walkPhase += dt * 6;
+    u.atkTimer = Math.max(0, u.atkTimer - dt);
+
+    const enemySide = u.side==='player' ? 'enemy' : 'player';
+    const nearEnemy = findNearestEnemy(u);
+    const dBase = distToBase(u, enemySide);
+
+    // Decide: attack unit or attack base
+    let attackingUnit = false;
+    if (nearEnemy) {
+      const dEnemy = dst(u, nearEnemy);
+      if (dEnemy <= def.range + 5) {
+        // In range - attack
+        attackingUnit = true;
+        if (u.atkTimer <= 0) {
+          u.atkTimer = def.atkCD;
+          if (def.melee) {
+            nearEnemy.hp -= def.atk;
+            spawnParticles(nearEnemy.x, nearEnemy.y, '#f80', 4, 2, 12);
+            playSound('hit');
+          } else {
+            fireProjectile(u, nearEnemy, def, u.side);
+          }
+        }
+      } else if (dBase <= 55) {
+        // At base but enemy nearby - fight enemy
+        attackingUnit = true;
+        const angle = Math.atan2(nearEnemy.y-u.y, nearEnemy.x-u.x);
+        u.x += Math.cos(angle) * def.speed * dt * 60;
+        u.y += Math.sin(angle) * def.speed * dt * 60;
+      }
+    }
+
+    if (!attackingUnit) {
+      if (dBase > 55) {
+        // Walk toward base
+        const bp = basePos(enemySide);
+        let angle = Math.atan2(bp.y-u.y, bp.x-u.x);
+        // Slight sinusoidal drift to prevent perfect stacking
+        angle += Math.sin(u.walkPhase) * 0.12;
+        u.x += Math.cos(angle) * def.speed * dt * 60;
+        u.y += Math.sin(angle) * def.speed * dt * 60;
+      } else {
+        // At base - attack it
+        if (u.atkTimer <= 0) {
+          u.atkTimer = def.atkCD;
+          const es = enemySide;
+          if (es==='player') game.player.baseHP -= def.atk;
+          else game.enemy.baseHP -= def.atk;
+          const bp = basePos(es);
+          spawnParticles(bp.x, bp.y, '#f00', 6, 3, 18);
+          playSound(def.atk > 50 ? 'boom' : 'hit');
+        }
+      }
+    }
+
+    // Clamp
+    u.y = Math.max(55, Math.min(H-55, u.y));
+    if (u.side==='player') u.x = Math.max(70, Math.min(W*0.9, u.x));
+    else u.x = Math.min(W-70, Math.max(W*0.1, u.x));
+  }
+
+  // Deaths
+  for (const u of game.units) {
+    if (!u.dead && u.hp <= 0) {
+      u.dead = true;
+      const c = u.side==='player' ? '#f44' : '#48f';
+      spawnExplosion(u.x, u.y, c, 14);
+      playSound('death');
+    }
+  }
+  game.units = game.units.filter(u => u.opacity > 0);
+}
+
+function updateProjectiles(dt) {
+  for (const p of game.projectiles) {
+    const tgt = game.units.find(u => u.id===p.tgtId && !u.dead);
+    if (tgt) { p.tx = tgt.x; p.ty = tgt.y; }
+    const dx = p.tx-p.x, dy = p.ty-p.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 10) {
+      // Hit
+      if (p.aoe > 0) {
+        for (const u of game.units) {
+          if (u.side===p.side || u.dead) continue;
+          if (dst(u, {x:p.tx,y:p.ty}) < p.aoe) u.hp -= p.dmg;
+        }
+        spawnExplosion(p.tx, p.ty, '#f80', 18);
+        playSound('boom');
+      } else if (tgt) {
+        tgt.hp -= p.dmg;
+        spawnParticles(p.tx, p.ty, p.color, 5, 2, 12);
+        playSound('hit');
+      }
+      p.life = 0;
+    } else {
+      const s = p.spd * dt * 60;
+      p.x += (dx/d)*s; p.y += (dy/d)*s;
+    }
+    p.life--;
+  }
+  game.projectiles = game.projectiles.filter(p => p.life > 0);
+}
+
+function updateParticles() {
+  for (const p of game.particles) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.06; p.life--; p.size *= 0.97;
+  }
+  game.particles = game.particles.filter(p => p.life > 0 && p.size > 0.2);
+}
+
+function updateGold(dt) {
+  game.player.gold += GOLD_PER_SEC_ERA[game.player.era] * dt;
+  game.enemy.gold  += GOLD_PER_SEC_ERA[game.enemy.era] * dt;
+}
+
+// ===================== AI =====================
+function updateAI(dt) {
+  game.aiBuyTimer -= dt;
+  game.aiUpgradeTimer -= dt;
+
+  // Upgrade
+  if (game.aiUpgradeTimer <= 0) {
+    game.aiUpgradeTimer = 20 + Math.random()*15;
+    if (game.enemy.era < 7) {
+      const cost = ERA_UPGRADE_COST[game.enemy.era+1];
+      if (game.enemy.gold >= cost * 0.8) {
+        game.enemy.gold -= cost;
+        game.enemy.era++;
+        playSound('upgrade');
+      }
+    }
+  }
+
+  // Buy
+  if (game.aiBuyTimer <= 0) {
+    game.aiBuyTimer = 0.6 + Math.random() * 1.0;
+    // Gather all affordable units from current era
+    const choices = [];
+    for (let e = 0; e <= game.enemy.era; e++) {
+      for (let u = 0; u < 2; u++) {
+        const idx = e*2+u;
+        const d = UNIT_DEFS[idx];
+        if (game.enemy.gold >= d.cost) choices.push(idx);
+      }
+    }
+    if (choices.length > 0) {
+      // Bias toward current era units
+      const pick = choices[Math.floor(Math.random()*choices.length)];
+      game.enemy.gold -= UNIT_DEFS[pick].cost;
+      spawnUnit(pick, 'enemy');
+    }
+  }
+}
+
+// ===================== RENDERING =====================
+function drawBackground() {
+  const era = Math.max(game.player.era, game.enemy.era);
+  const grad = ctx.createLinearGradient(0,0,W,H);
+  grad.addColorStop(0, ERA_SKY[era]);
+  grad.addColorStop(0.5, ERA_BG[era]);
+  grad.addColorStop(1, ERA_SKY[era]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,W,H);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Ground
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.fillRect(0, H-35, W, 35);
+}
+
+function drawBase(side) {
+  const st = side==='player' ? game.player : game.enemy;
+  const bp = basePos(side);
+  const x = bp.x, y = bp.y;
+  const isP = side==='player';
+
+  // Castle
+  const bw=50, bh=70;
+  ctx.fillStyle = isP ? '#8a2222' : '#2222aa';
+  ctx.strokeStyle = isP ? '#ff4444' : '#4444ff';
+  ctx.lineWidth = 3;
+  ctx.fillRect(x-bw/2, y-bh/2, bw, bh);
+  ctx.strokeRect(x-bw/2, y-bh/2, bw, bh);
+
+  // Battlements
+  for (let i = -2; i <= 2; i++) {
+    ctx.fillRect(x+i*10-4, y-bh/2-10, 8, 12);
+    ctx.strokeRect(x+i*10-4, y-bh/2-10, 8, 12);
+  }
+
+  // Gate
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.arc(x, y+bh/2-2, 10, Math.PI, 0);
+  ctx.fillRect(x-10, y+bh/2-2, 20, 2);
+
+  // Flag
+  ctx.strokeStyle = isP ? '#f44' : '#48f';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y-bh/2-10); ctx.lineTo(x, y-bh/2-35); ctx.stroke();
+  ctx.fillStyle = isP ? '#f00' : '#00f';
+  const flagWave = Math.sin(Date.now()*0.003) * 3;
+  ctx.beginPath();
+  ctx.moveTo(x+1, y-bh/2-35);
+  ctx.lineTo(x+18+flagWave, y-bh/2-28);
+  ctx.lineTo(x+1, y-bh/2-21);
+  ctx.fill();
+
+  // HP bar
+  const hpW=70, hpH=8, hpRatio=Math.max(0, st.baseHP/BASE_MAX_HP);
+  ctx.fillStyle = '#222';
+  ctx.fillRect(x-hpW/2, y-bh/2-45, hpW, hpH);
+  ctx.fillStyle = hpRatio>0.5?'#0d0':hpRatio>0.25?'#dd0':'#d00';
+  ctx.fillRect(x-hpW/2, y-bh/2-45, hpW*hpRatio, hpH);
+  ctx.strokeStyle = '#666'; ctx.lineWidth=1;
+  ctx.strokeRect(x-hpW/2, y-bh/2-45, hpW, hpH);
+
+  // HP text
+  ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(`${Math.max(0,Math.floor(st.baseHP))}`, x, y-bh/2-48);
+}
+
+function drawUnit(u) {
+  if (u.opacity <= 0) return;
+  const def = UNIT_DEFS[u.defIdx];
+  const isP = u.side==='player';
+  const x = u.x, y = u.y;
+  const bob = u.dead ? 0 : Math.sin(u.walkPhase*3) * 1.5;
+  const hpRatio = u.hp / u.maxHP;
+
+  ctx.save();
+  ctx.globalAlpha = u.opacity;
+
+  // Attack flash
+  const flash = u.atkTimer > def.atkCD - 0.1 && !u.dead;
+
+  if (def.flying) {
+    // Helicopter
+    const fy = y - 25 + bob; // fly higher
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = isP ? '#f66' : '#66f';
+    ctx.lineWidth = 1.5;
+    // Body
+    ctx.beginPath();
+    ctx.ellipse(x, fy, def.w*0.5, def.h*0.4, 0, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    // Cockpit
+    ctx.fillStyle = '#aaf';
+    ctx.beginPath();
+    ctx.ellipse(x+(isP?6:-6), fy-2, 5, 4, 0, 0, Math.PI*2);
+    ctx.fill();
+    // Rotor
+    const ra = Date.now()*0.025;
+    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x-22*Math.cos(ra), fy-def.h*0.4-3);
+    ctx.lineTo(x+22*Math.cos(ra), fy-def.h*0.4-3);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x-22*Math.cos(ra+1.57), fy-def.h*0.4-3);
+    ctx.lineTo(x+22*Math.cos(ra+1.57), fy-def.h*0.4-3);
+    ctx.stroke();
+    // Tail
+    ctx.strokeStyle = def.color; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x+(isP?-12:12), fy);
+    ctx.lineTo(x+(isP?-22:22), fy+6);
+    ctx.stroke();
+    if (flash) { ctx.fillStyle = '#ff0'; ctx.beginPath(); ctx.arc(x+(isP?14:-14), fy, 4, 0, Math.PI*2); ctx.fill(); }
+    // HP
+    if (hpRatio < 1) drawHPBar(x, fy-def.h*0.4-12, 20, hpRatio);
+    // Shadow on ground
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.ellipse(x, y, 12, 4, 0, 0, Math.PI*2); ctx.fill();
+  } else if (def.w >= 24) {
+    // Vehicle (tank/cannon/etc)
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = isP ? '#f66' : '#66f';
+    ctx.lineWidth = 1.5;
+    // Tracks
+    ctx.fillRect(x-def.w*0.5, y-def.h*0.35+bob, def.w, def.h*0.7);
+    ctx.strokeRect(x-def.w*0.5, y-def.h*0.35+bob, def.w, def.h*0.7);
+    // Track details
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(x-def.w*0.4+i*def.w*0.35, y-def.h*0.35+bob);
+      ctx.lineTo(x-def.w*0.4+i*def.w*0.35, y+def.h*0.35+bob);
+      ctx.stroke();
+    }
+    // Turret
+    ctx.fillStyle = isP ? '#c55' : '#55c';
+    ctx.beginPath();
+    ctx.arc(x, y+bob, def.w*0.22, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = isP ? '#f66' : '#66f'; ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Barrel
+    const dir = isP ? 1 : -1;
+    ctx.strokeStyle = isP ? '#a44' : '#44a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, y+bob);
+    ctx.lineTo(x+dir*def.w*0.6, y+bob-2);
+    ctx.stroke();
+    if (flash) { ctx.fillStyle = '#ff0'; ctx.beginPath(); ctx.arc(x+dir*def.w*0.65, y+bob-2, 4, 0, Math.PI*2); ctx.fill(); }
+    if (hpRatio < 1) drawHPBar(x, y-def.h*0.5-8+bob, 22, hpRatio);
+  } else if (def.melee) {
+    // Melee humanoid
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = isP ? '#f66' : '#66f';
+    ctx.lineWidth = 1.5;
+    // Shield (player) or armor
+    const dir = isP ? 1 : -1;
+    // Body
+    ctx.fillRect(x-4, y-def.h*0.3+bob, 8, def.h*0.7);
+    ctx.strokeRect(x-4, y-def.h*0.3+bob, 8, def.h*0.7);
+    // Head
+    ctx.beginPath();
+    ctx.arc(x, y-def.h*0.35+bob, 4.5, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    // Helmet accent
+    ctx.fillStyle = isP ? '#f44' : '#44f';
+    ctx.beginPath();
+    ctx.arc(x, y-def.h*0.4+bob, 3, Math.PI, 0);
+    ctx.fill();
+    // Weapon
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x+dir*5, y+bob);
+    ctx.lineTo(x+dir*16, y-10+bob);
+    ctx.stroke();
+    // Era-specific weapon glow for high eras
+    if (def.cost >= 5000) {
+      ctx.strokeStyle = '#f0f';
+      ctx.lineWidth = 1;
+      ctx.shadowColor = '#f0f';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(x+dir*14, y-8+bob);
+      ctx.lineTo(x+dir*18, y-14+bob);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    if (flash) { ctx.fillStyle = '#ff0'; ctx.beginPath(); ctx.arc(x+dir*16, y-10+bob, 3, 0, Math.PI*2); ctx.fill(); }
+    if (hpRatio < 1) drawHPBar(x, y-def.h*0.5-6+bob, 18, hpRatio);
+  } else {
+    // Ranged humanoid
+    const dir = isP ? 1 : -1;
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = isP ? '#f66' : '#66f';
+    ctx.lineWidth = 1.5;
+    // Body
+    ctx.fillRect(x-3.5, y-def.h*0.25+bob, 7, def.h*0.65);
+    ctx.strokeRect(x-3.5, y-def.h*0.25+bob, 7, def.h*0.65);
+    // Head
+    ctx.beginPath();
+    ctx.arc(x, y-def.h*0.3+bob, 4, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    // Hat (for musketeer era+)
+    if (def.cost >= 200) {
+      ctx.fillStyle = '#44f';
+      ctx.fillRect(x-5, y-def.h*0.45+bob, 10, 4);
+    }
+    // Weapon
+    ctx.strokeStyle = def.projC || '#aaa';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x+dir*5, y-3+bob);
+    ctx.lineTo(x+dir*14, y-3+bob);
+    ctx.stroke();
+    if (flash) { ctx.fillStyle = '#ff0'; ctx.beginPath(); ctx.arc(x+dir*15, y-3+bob, 3, 0, Math.PI*2); ctx.fill(); }
+    if (hpRatio < 1) drawHPBar(x, y-def.h*0.45-6+bob, 18, hpRatio);
+  }
+
+  ctx.restore();
+}
+
+function drawHPBar(x, y, w, ratio) {
+  ctx.fillStyle = '#222';
+  ctx.fillRect(x-w/2, y, w, 3);
+  ctx.fillStyle = ratio>0.5?'#0d0':ratio>0.25?'#dd0':'#d00';
+  ctx.fillRect(x-w/2, y, w*ratio, 3);
+}
+
+function drawProjectiles() {
+  for (const p of game.projectiles) {
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.aoe>20?4:2.5, 0, Math.PI*2); ctx.fill();
+    ctx.shadowBlur = 0;
+    // Trail
+    ctx.globalAlpha = 0.3;
+    ctx.beginPath(); ctx.arc(p.x-(p.tx-p.x)*0.04, p.y-(p.ty-p.y)*0.04, 1.5, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawParticles() {
+  for (const p of game.particles) {
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x-p.size/2, p.y-p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRangeHint() {
+  // Visual hint: era name in center
+  const era = Math.max(game.player.era, game.enemy.era);
+  ctx.globalAlpha = 0.08;
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 60px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(ERA_NAMES[era], W/2, H/2);
+  ctx.globalAlpha = 1;
+}
+
+// ===================== UI =====================
+function updateUI() {
+  document.getElementById('pGold').textContent = `💰 ${Math.floor(game.player.gold)}`;
+  document.getElementById('eGold').textContent = `💰 ${Math.floor(game.enemy.gold)}`;
+  document.getElementById('pEra').textContent = `时代: ${ERA_NAMES[game.player.era]}`;
+  document.getElementById('eEra').textContent = `时代: ${ERA_NAMES[game.enemy.era]}`;
+  document.getElementById('pBaseHP').textContent = `玩家基地: ${Math.max(0,Math.floor(game.player.baseHP))}`;
+  document.getElementById('eBaseHP').textContent = `敌方基地: ${Math.max(0,Math.floor(game.enemy.baseHP))}`;
+}
+
+function buildPanel() {
+  const panel = document.getElementById('panel');
+  panel.innerHTML = '';
+  const era = game.player.era;
+
+  // Unit buttons for each unlocked era
+  for (let e = 0; e <= era; e++) {
+    if (e > 0) {
+      const sep = document.createElement('span');
+      sep.style.borderLeft = '1px solid #444';
+      sep.style.height = '30px';
+      sep.style.margin = '0 4px';
+      panel.appendChild(sep);
+    }
+    for (let u = 0; u < 2; u++) {
+      const idx = e*2+u;
+      const def = UNIT_DEFS[idx];
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      if (game.player.gold < def.cost) btn.classList.add('disabled');
+      const label = def.melee ? '⚔️' : '🏹';
+      btn.innerHTML = `${label}${def.name} <span class="cost">${def.cost}💰</span>`;
+      btn.dataset.idx = idx;
+      btn.addEventListener('click', function() {
+        initAudio();
+        const i = parseInt(this.dataset.idx);
+        const d = UNIT_DEFS[i];
+        if (game.player.gold >= d.cost) {
+          game.player.gold -= d.cost;
+          spawnUnit(i, 'player');
+        }
+      });
+      panel.appendChild(btn);
+    }
+  }
+
+  // Upgrade button
+  if (era < 7) {
+    const sep = document.createElement('span');
+    sep.style.borderLeft = '2px solid #4a4';
+    sep.style.height = '30px';
+    sep.style.margin = '0 6px';
+    panel.appendChild(sep);
+
+    const cost = ERA_UPGRADE_COST[era+1];
+    const btn = document.createElement('button');
+    btn.className = 'btn upgrade';
+    if (game.player.gold < cost) btn.classList.add('disabled');
+    btn.innerHTML = `⬆️ 进化: ${ERA_NAMES[era+1]} <span class="cost">${cost}💰</span>`;
+    btn.addEventListener('click', function() {
+      initAudio();
+      if (game.player.gold >= cost && game.player.era < 7) {
+        game.player.gold -= cost;
+        game.player.era++;
+        playSound('upgrade');
+        buildPanel();
+      }
+    });
+    panel.appendChild(btn);
+  }
+}
+
+function checkGameOver() {
+  if (gameOverFlag) return;
+  if (game.player.baseHP <= 0) {
+    gameOverFlag = true;
+    document.getElementById('goText').textContent = '💀 战败！敌方胜利！💀';
+    document.getElementById('goText').style.color = '#f44';
+    document.getElementById('gameOver').classList.add('show');
+  } else if (game.enemy.baseHP <= 0) {
+    gameOverFlag = true;
+    document.getElementById('goText').textContent = '🏆 胜利！敌方基地被摧毁！🏆';
+    document.getElementById('goText').style.color = '#4f4';
+    document.getElementById('gameOver').classList.add('show');
+  }
+}
+
+// ===================== MAIN LOOP =====================
+let lastTime = 0;
+let uiTimer = 0, panelTimer = 0;
+
+function gameLoop(ts) {
+  requestAnimationFrame(gameLoop);
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  game.frameCount++;
+
+  if (!gameOverFlag) {
+    updateGold(dt);
+    updateAI(dt);
+    updateUnits(dt);
+    updateProjectiles(dt);
+    updateParticles();
+    checkGameOver();
+  }
+
+  // Render
+  ctx.clearRect(0,0,W,H);
+  drawBackground();
+  drawRangeHint();
+  drawBase('player');
+  drawBase('enemy');
+  for (const u of game.units) drawUnit(u);
+  drawProjectiles();
+  drawParticles();
+
+  // UI (throttled)
+  uiTimer += dt;
+  if (uiTimer > 0.15) { uiTimer = 0; updateUI(); }
+  panelTimer += dt;
+  if (panelTimer > 0.4) { panelTimer = 0; buildPanel(); }
+}
+
+// ===================== INIT =====================
+function resize() {
+  const wrap = document.getElementById('canvasWrap');
+  canvas.width = W = wrap.clientWidth;
+  canvas.height = H = wrap.clientHeight;
+}
+
+function init() {
+  canvas = document.getElementById('canvas');
+  ctx = canvas.getContext('2d');
+  resize();
+  window.addEventListener('resize', resize);
+  document.addEventListener('click', initAudio, {once:true});
+  buildPanel();
+  updateUI();
+  requestAnimationFrame(gameLoop);
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
