@@ -21,7 +21,7 @@ body {
   justify-content: space-between;
   align-items: center;
   width: 900px;
-  padding: 10px 0;
+  padding: 8px 0;
 }
 .base-info {
   display: flex;
@@ -60,27 +60,28 @@ canvas {
 .controls {
   width: 900px;
   display: flex;
-  gap: 6px;
-  padding: 10px 0;
+  gap: 10px;
+  padding: 12px 0;
   flex-wrap: wrap;
   justify-content: center;
 }
 .spawn-btn {
-  padding: 8px 12px;
-  border: 2px solid #333;
-  border-radius: 6px;
+  padding: 18px 28px;
+  border: 3px solid #333;
+  border-radius: 10px;
   cursor: pointer;
   font-family: 'Courier New', monospace;
-  font-size: 12px;
+  font-size: 18px;
   color: #fff;
   transition: all 0.15s;
   position: relative;
+  min-width: 140px;
 }
 .spawn-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
 .spawn-btn.active { border-color: #ffd700; box-shadow: 0 0 10px rgba(255,215,0,0.3); }
-.spawn-btn .cost { font-size: 10px; opacity: 0.7; }
-.spawn-btn .key { position: absolute; top: 2px; right: 4px; font-size: 9px; color: #888; }
-.evo-btn { padding: 8px 16px; border: 2px solid #ffd700; background: #2a2a00; color: #ffd700; border-radius: 6px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 13px; font-weight: bold; }
+.spawn-btn .cost { font-size: 14px; opacity: 0.7; display: block; margin-top: 2px; }
+.spawn-btn .key { position: absolute; top: 2px; right: 4px; font-size: 12px; color: #888; }
+.evo-btn { padding: 16px 28px; border: 3px solid #ffd700; background: #2a2a00; color: #ffd700; border-radius: 10px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 18px; font-weight: bold; }
 .evo-btn:hover { background: #3a3a00; }
 .evo-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .bottom-bar {
@@ -88,11 +89,11 @@ canvas {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 5px 0;
+  padding: 8px 0;
 }
-.auto-toggle { padding: 6px 12px; border: 1px solid #444; background: #1a1a2e; color: #888; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.auto-toggle { padding: 12px 24px; border: 2px solid #444; background: #1a1a2e; color: #888; border-radius: 8px; cursor: pointer; font-size: 16px; }
 .auto-toggle.on { border-color: #44ff44; color: #44ff44; background: #0a1a0a; }
-.game-log { font-size: 11px; color: #666; height: 16px; text-align: center; flex: 1; }
+.game-log { font-size: 12px; color: #666; height: 18px; text-align: center; flex: 1; }
 .info { font-size: 11px; color: #555; text-align: center; margin-bottom: 10px; }
 #gameOver { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; justify-content: center; align-items: center; flex-direction: column; }
 #gameOver h1 { font-size: 48px; margin-bottom: 10px; }
@@ -119,7 +120,7 @@ canvas {
   </div>
 </div>
 
-<canvas id="game" width="900" height="500"></canvas>
+<canvas id="game" width="900" height="350"></canvas>
 
 <div class="controls" id="controls"></div>
 
@@ -140,7 +141,7 @@ canvas {
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const W = 900, H = 500;
+const W = 900, H = 350;
 const LANE_Y = H / 2;
 const BASE_W = 60;
 
@@ -160,24 +161,24 @@ const ERAS = [
 
 // === 兵种定义 ===
 const UNITS = [
-  { name: '棍棒兵', cost: 30, hp: 40, atk: 8, spd: 1.0, range: 25, atkSpd: 40, color: '#aa6633', size: 8, era: 0, sprite: 'club' },
-  { name: '投石兵', cost: 50, hp: 25, atk: 12, spd: 0.8, range: 100, atkSpd: 60, color: '#aa8844', size: 7, era: 0, sprite: 'ranged' },
-  { name: '矛兵', cost: 60, hp: 60, atk: 14, spd: 0.9, range: 35, atkSpd: 35, color: '#cc9944', size: 9, era: 1, sprite: 'spear' },
-  { name: '弓箭手', cost: 80, hp: 35, atk: 18, spd: 0.8, range: 130, atkSpd: 50, color: '#228B22', size: 8, era: 1, sprite: 'archer' },
-  { name: '剑士', cost: 100, hp: 90, atk: 22, spd: 0.9, range: 28, atkSpd: 30, color: '#C0C0C0', size: 10, era: 2, sprite: 'sword' },
-  { name: '弩手', cost: 120, hp: 45, atk: 28, spd: 0.7, range: 150, atkSpd: 55, color: '#8B7355', size: 9, era: 2, sprite: 'crossbow' },
-  { name: '骑士', cost: 180, hp: 150, atk: 35, spd: 1.2, range: 30, atkSpd: 28, color: '#4682B4', size: 12, era: 3, sprite: 'knight' },
-  { name: '法师', cost: 200, hp: 50, atk: 45, spd: 0.6, range: 160, atkSpd: 70, color: '#9370DB', size: 9, era: 3, sprite: 'mage' },
-  { name: '火枪手', cost: 220, hp: 60, atk: 50, spd: 0.7, range: 170, atkSpd: 65, color: '#8B4513', size: 10, era: 4, sprite: 'musket' },
-  { name: '炮兵', cost: 300, hp: 70, atk: 80, spd: 0.5, range: 200, atkSpd: 90, color: '#2F4F4F', size: 11, era: 4, sprite: 'cannon' },
-  { name: '坦克', cost: 400, hp: 250, atk: 60, spd: 0.8, range: 120, atkSpd: 45, color: '#556B2F', size: 14, era: 5, sprite: 'tank' },
-  { name: '机枪手', cost: 250, hp: 80, atk: 15, spd: 0.7, range: 140, atkSpd: 10, color: '#6B8E23', size: 10, era: 5, sprite: 'mg' },
-  { name: '导弹车', cost: 500, hp: 100, atk: 120, spd: 0.6, range: 250, atkSpd: 80, color: '#8B0000', size: 13, era: 6, sprite: 'missile' },
-  { name: '突击兵', cost: 280, hp: 120, atk: 40, spd: 1.3, range: 30, atkSpd: 20, color: '#006400', size: 10, era: 6, sprite: 'assault' },
-  { name: '机甲', cost: 600, hp: 350, atk: 70, spd: 0.9, range: 80, atkSpd: 30, color: '#4B0082', size: 16, era: 7, sprite: 'mech' },
-  { name: '激光兵', cost: 350, hp: 60, atk: 90, spd: 0.7, range: 200, atkSpd: 35, color: '#FF1493', size: 10, era: 7, sprite: 'laser' },
-  { name: '飞碟', cost: 700, hp: 200, atk: 100, spd: 1.5, range: 180, atkSpd: 40, color: '#00CED1', size: 14, era: 8, sprite: 'ufo' },
-  { name: '歼星舰', cost: 1000, hp: 500, atk: 150, spd: 0.5, range: 220, atkSpd: 50, color: '#FFD700', size: 18, era: 9, sprite: 'deathstar' },
+  { name: '棍棒兵', cost: 30, hp: 40, atk: 8, spd: 1.0, range: 25, atkSpd: 40, color: '#aa6633', size: 14, era: 0, sprite: 'club' },
+  { name: '投石兵', cost: 50, hp: 25, atk: 12, spd: 0.8, range: 100, atkSpd: 60, color: '#aa8844', size: 12, era: 0, sprite: 'ranged' },
+  { name: '矛兵', cost: 60, hp: 60, atk: 14, spd: 0.9, range: 35, atkSpd: 35, color: '#cc9944', size: 15, era: 1, sprite: 'spear' },
+  { name: '弓箭手', cost: 80, hp: 35, atk: 18, spd: 0.8, range: 130, atkSpd: 50, color: '#228B22', size: 14, era: 1, sprite: 'archer' },
+  { name: '剑士', cost: 100, hp: 90, atk: 22, spd: 0.9, range: 28, atkSpd: 30, color: '#C0C0C0', size: 16, era: 2, sprite: 'sword' },
+  { name: '弩手', cost: 120, hp: 45, atk: 28, spd: 0.7, range: 150, atkSpd: 55, color: '#8B7355', size: 15, era: 2, sprite: 'crossbow' },
+  { name: '骑士', cost: 180, hp: 150, atk: 35, spd: 1.2, range: 30, atkSpd: 28, color: '#4682B4', size: 18, era: 3, sprite: 'knight' },
+  { name: '法师', cost: 200, hp: 50, atk: 45, spd: 0.6, range: 160, atkSpd: 70, color: '#9370DB', size: 15, era: 3, sprite: 'mage' },
+  { name: '火枪手', cost: 220, hp: 60, atk: 50, spd: 0.7, range: 170, atkSpd: 65, color: '#8B4513', size: 16, era: 4, sprite: 'musket' },
+  { name: '炮兵', cost: 300, hp: 70, atk: 80, spd: 0.5, range: 200, atkSpd: 90, color: '#2F4F4F', size: 17, era: 4, sprite: 'cannon' },
+  { name: '坦克', cost: 400, hp: 250, atk: 60, spd: 0.8, range: 120, atkSpd: 45, color: '#556B2F', size: 20, era: 5, sprite: 'tank' },
+  { name: '机枪手', cost: 250, hp: 80, atk: 15, spd: 0.7, range: 140, atkSpd: 10, color: '#6B8E23', size: 16, era: 5, sprite: 'mg' },
+  { name: '导弹车', cost: 500, hp: 100, atk: 120, spd: 0.6, range: 250, atkSpd: 80, color: '#8B0000', size: 19, era: 6, sprite: 'missile' },
+  { name: '突击兵', cost: 280, hp: 120, atk: 40, spd: 1.3, range: 30, atkSpd: 20, color: '#006400', size: 16, era: 6, sprite: 'assault' },
+  { name: '机甲', cost: 600, hp: 350, atk: 70, spd: 0.9, range: 80, atkSpd: 30, color: '#4B0082', size: 22, era: 7, sprite: 'mech' },
+  { name: '激光兵', cost: 350, hp: 60, atk: 90, spd: 0.7, range: 200, atkSpd: 35, color: '#FF1493', size: 16, era: 7, sprite: 'laser' },
+  { name: '飞碟', cost: 700, hp: 200, atk: 100, spd: 1.5, range: 180, atkSpd: 40, color: '#00CED1', size: 20, era: 8, sprite: 'ufo' },
+  { name: '歼星舰', cost: 1000, hp: 500, atk: 150, spd: 0.5, range: 220, atkSpd: 50, color: '#FFD700', size: 24, era: 9, sprite: 'deathstar' },
 ];
 
 let gold = 200, currentEra = 0, blueBaseHp = 1000, redBaseHp = 1000;
